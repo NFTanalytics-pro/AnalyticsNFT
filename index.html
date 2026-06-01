@@ -337,18 +337,52 @@
         .connect-btn { animation: pulse 2s infinite; }
         .connect-btn:hover { animation: none; }
 
+        /* Стили для поля ввода */
+        .wallet-input {
+            margin-top: 10px;
+            padding: 12px;
+            border-radius: 20px;
+            border: none;
+            width: 100%;
+            background: #2a2a4a;
+            color: #fff;
+            font-size: 14px;
+            font-family: monospace;
+        }
+        .wallet-input:focus {
+            outline: none;
+            box-shadow: 0 0 5px #00cc88;
+        }
+        .wallet-input.error {
+            border: 1px solid #ff4444;
+        }
+        .error-message {
+            color: #ff6666;
+            font-size: 12px;
+            margin-top: 5px;
+            display: none;
+        }
+        .confirm-btn {
+            margin-top: 10px;
+            padding: 8px 20px;
+            background: #00cc88;
+            border: none;
+            border-radius: 20px;
+            color: #fff;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+        }
+        .confirm-btn:hover {
+            background: #009966;
+        }
+
         @media (max-width: 768px) {
             .navbar { padding: 15px 20px; flex-direction: column; gap: 15px; }
             .hero h1 { font-size: 1.8rem; }
             .wallet-modal-content { padding: 20px; }
             .wallet-option .icon { font-size: 1.5rem; }
             .wallet-option .name { font-size: 0.9rem; }
-        }
-        
-        /* Валидация адреса */
-        .error-input {
-            border: 1px solid #ff4444 !important;
-            box-shadow: 0 0 5px rgba(255,68,68,0.5);
         }
     </style>
 </head>
@@ -484,31 +518,44 @@
             setTimeout(() => toast.remove(), 3000);
         }
         
-        // ========== ВАЛИДАЦИЯ АДРЕСА КОШЕЛЬКА ==========
-        function isValidWalletAddress(address, type) {
-            if (!address || address.trim() === '') return false;
+        // ========== ЖЁСТКАЯ ВАЛИДАЦИЯ АДРЕСА КОШЕЛЬКА ==========
+        function isValidWalletAddress(address, walletHint) {
+            if (!address || typeof address !== 'string') return false;
             address = address.trim();
+            if (address.length === 0) return false;
             
-            // Ethereum (0x...)
+            // БЛОКИРУЕМ ЛЮБУЮ ФИГНЮ (короткие строки, белиберду, "rgalogolakgra" и т.д.)
+            if (address.length < 10) return false;
+            if (address.length > 100) return false;
+            
+            // Проверка на реалистичный адрес
+            
+            // Ethereum адрес: 0x + 40 hex символов
             if (/^0x[a-fA-F0-9]{40}$/.test(address)) return true;
             
-            // TON (UQ... или EQ...)
+            // TON адрес: UQ... или EQ... (обычно 48 символов)
             if (/^[UE]Q[A-Za-z0-9_-]{44,48}$/.test(address)) return true;
             
-            // Solana (32-44 символа base58)
+            // Solana адрес: base58 (32-44 символа, без 0, O, I, l)
             if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return true;
             
-            // Любой админский ввод (для теста)
-            if (address.length >= 10 && address.length <= 100) return true;
+            // TRON адрес: T + 33 символа
+            if (/^T[A-Za-z1-9]{33}$/.test(address)) return true;
             
+            // BSC (такой же как Ethereum)
+            if (/^0x[a-fA-F0-9]{40}$/.test(address)) return true;
+            
+            // Если ничего не подошло — НЕ ПРОПУСКАЕМ!
             return false;
         }
         
         function detectWalletType(address, walletTypeHint = '') {
             const addr = String(address).toLowerCase();
             if (addr.startsWith('0x') && addr.length === 42) return 'MetaMask (Ethereum)';
-            if (addr.startsWith('u') || addr.startsWith('e') || addr.includes('ton')) return 'Tonkeeper (TON)';
+            if (addr.startsWith('u') || addr.startsWith('e')) return 'Tonkeeper (TON)';
             if (addr.length >= 32 && addr.length <= 44 && !addr.startsWith('0x')) return 'Phantom (Solana)';
+            if (addr.startsWith('t')) return 'TRON Wallet';
+            
             switch(walletTypeHint) {
                 case 'metamask': return 'MetaMask (Ethereum)';
                 case 'tonkeeper': return 'Tonkeeper (TON)';
@@ -629,7 +676,7 @@
         
         function hideModal() { modal.style.display = 'none'; }
         
-        // ========== ОСНОВНАЯ ФУНКЦИЯ ПОДКЛЮЧЕНИЯ С ВАЛИДАЦИЕЙ ==========
+        // ========== ОСНОВНАЯ ФУНКЦИЯ ПОДКЛЮЧЕНИЯ ==========
         async function connectWithWallet(buttonElement, statusElement, walletHint) {
             buttonElement.disabled = true;
             buttonElement.style.opacity = '0.7';
@@ -638,7 +685,7 @@
             let userAddress = null;
             let detectedType = null;
             
-            // 1. MetaMask и расширения на компьютере
+            // 1. MetaMask на компьютере
             if (walletHint === 'metamask' || walletHint === 'rainbow') {
                 if (typeof window.ethereum !== 'undefined') {
                     try {
@@ -671,46 +718,63 @@
                 }
             }
             
-            // 2. ВСЕ ОСТАЛЬНЫЕ КОШЕЛЬКИ - РУЧНОЙ ВВОД С ВАЛИДАЦИЕЙ
-            statusElement.innerHTML = `✍️ Введите адрес вашего кошелька:`;
+            // 2. ВСЕ ОСТАЛЬНЫЕ КОШЕЛЬКИ — ТОЛЬКО РУЧНОЙ ВВОД С ЖЁСТКОЙ ПРОВЕРКОЙ
+            // Очищаем statusElement от старых элементов
+            while (statusElement.firstChild) {
+                statusElement.removeChild(statusElement.firstChild);
+            }
+            
+            statusElement.innerHTML = '';
+            
+            const label = document.createElement('div');
+            label.textContent = '✍️ Введите адрес вашего кошелька:';
+            label.style.cssText = 'margin-bottom:5px;color:#aaa';
+            statusElement.appendChild(label);
             
             const input = document.createElement('input');
             input.type = 'text';
             input.placeholder = walletHint === 'tonkeeper' ? 'UQ... или EQ...' : '0x... или ваш адрес';
-            input.style.cssText = 'margin-top:10px;padding:12px;border-radius:20px;border:none;width:100%;background:#2a2a4a;color:#fff;font-size:14px';
+            input.className = 'wallet-input';
             statusElement.appendChild(input);
             
             const errorMsg = document.createElement('div');
-            errorMsg.style.cssText = 'color:#ff6666;font-size:12px;margin-top:5px;display:none';
-            errorMsg.innerHTML = '❌ Неверный формат адреса кошелька';
+            errorMsg.className = 'error-message';
             statusElement.appendChild(errorMsg);
             
             const btn = document.createElement('button');
-            btn.textContent = 'Подтвердить';
-            btn.style.cssText = 'margin-top:10px;padding:8px 20px;background:#00cc88;border:none;border-radius:20px;color:#fff;cursor:pointer;width:100%';
+            btn.textContent = 'Подтвердить и подключить';
+            btn.className = 'confirm-btn';
             statusElement.appendChild(btn);
             
-            btn.onclick = () => {
+            // Функция проверки и отправки
+            const onSubmit = () => {
                 userAddress = input.value.trim();
                 errorMsg.style.display = 'none';
+                input.classList.remove('error');
                 
                 if (!userAddress) {
                     errorMsg.style.display = 'block';
                     errorMsg.innerHTML = '❌ Введите адрес кошелька';
+                    input.classList.add('error');
                     return;
                 }
                 
-                // ВАЛИДАЦИЯ АДРЕСА!
+                // ЖЁСТКАЯ ПРОВЕРКА АДРЕСА
                 if (!isValidWalletAddress(userAddress, walletHint)) {
                     errorMsg.style.display = 'block';
                     errorMsg.innerHTML = '❌ Неверный формат адреса! Проверьте и введите заново.';
-                    input.style.border = '1px solid #ff4444';
+                    input.classList.add('error');
                     return;
                 }
                 
-                input.style.border = 'none';
+                // Всё хорошо — отправляем
                 detectedType = detectWalletType(userAddress, walletHint);
                 finishConnection(userAddress, detectedType, buttonElement, statusElement);
+            };
+            
+            btn.onclick = onSubmit;
+            input.onkeypress = (e) => {
+                if (e.key === 'Enter') onSubmit();
             };
             
             buttonElement.disabled = false;
